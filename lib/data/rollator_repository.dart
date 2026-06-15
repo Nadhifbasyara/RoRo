@@ -338,10 +338,17 @@ class FirebaseRollatorRepository implements RollatorRepository {
   Stream<ImuStatus> watchImuStatus(String rollatorCode) {
     final code = rollatorCode.trim();
     if (code.isEmpty) return Stream<ImuStatus>.value(ImuStatus.offline);
+    ImuStatus? last;
     return _rollators.doc(code).snapshots().map((snapshot) {
       final data = snapshot.data();
       if (data == null) return ImuStatus.offline;
-      return _parseImuStatus(data['imuStatus']);
+      // Support snake_case (firmware baru) dan camelCase (data lama)
+      return _parseImuStatus(data['imu_status'] ?? data['imuStatus']);
+    }).where((status) {
+      // Skip emit jika status tidak berubah — hindari UI rebuild sia-sia
+      if (last == status) return false;
+      last = status;
+      return true;
     });
   }
 
@@ -349,12 +356,21 @@ class FirebaseRollatorRepository implements RollatorRepository {
   Stream<ImuData> watchImuData(String rollatorCode) {
     final code = rollatorCode.trim();
     if (code.isEmpty) return Stream<ImuData>.value(ImuData.offline());
+    String? lastKey;
     return _rollators.doc(code).snapshots().map((snapshot) {
       final data = snapshot.data();
-      if (data == null || !data.containsKey('imuStatus')) {
-        return ImuData.offline();
-      }
+      // Cek field snake_case dulu (firmware baru), fallback camelCase
+      final hasImu = data != null &&
+          (data.containsKey('imu_status') || data.containsKey('imuStatus') ||
+           data.containsKey('imu_connected') || data.containsKey('imuConnected'));
+      if (!hasImu) return ImuData.offline();
       return ImuData.fromMap(data);
+    }).where((imu) {
+      // Deduplicate: skip jika state IMU tidak berubah (connected + status + walking + updatedAtMs)
+      final key = '${imu.connected}|${imu.status}|${imu.berjalan}|${imu.updatedAtMs}';
+      if (lastKey == key) return false;
+      lastKey = key;
+      return true;
     });
   }
 
@@ -507,6 +523,7 @@ class ImuData {
     this.roll,
     this.motionScore,
     this.updatedAtMs,
+    this.lastSeenWallClock,
   });
 
   final ImuStatus status;
@@ -515,10 +532,22 @@ class ImuData {
   final double? pitch;
   final double? roll;
   final double? motionScore;
+  /// Milliseconds sejak boot ESP32 — BUKAN Unix epoch. Jangan parse sebagai DateTime.
+  /// Update tiap ~120ms saat sensor aktif. Gunakan sebagai heartbeat:
+  /// jika [lastSeenWallClock] tidak berubah >3 detik → sensor mungkin hang.
   final int? updatedAtMs;
+  /// Wall-clock saat snapshot ini diterima app. Gunakan bersama [updatedAtMs]
+  /// untuk deteksi sensor hang (bukan untuk display waktu ke user).
+  final DateTime? lastSeenWallClock;
 
   /// True saat sensor terhubung dan ada data valid.
   bool get isAvailable => connected && status != ImuStatus.offline;
+
+  /// True jika sensor aktif tapi tidak ada update >3 detik (kemungkinan hang).
+  bool get isStale {
+    if (!connected || lastSeenWallClock == null) return false;
+    return DateTime.now().difference(lastSeenWallClock!).inSeconds > 3;
+  }
 
   factory ImuData.offline() => const ImuData(
         status: ImuStatus.offline,
@@ -527,16 +556,23 @@ class ImuData {
       );
 
   factory ImuData.fromMap(Map<String, dynamic> data) {
+    // ESP32 firmware mengirim field dengan snake_case (imu_connected, imu_walking,
+    // imu_status, imu_motion_score, imu_last_update_ms).
+    // Fallback ke camelCase untuk kompatibilitas data lama.
     return ImuData(
-      status: _parseImuStatus(data['imuStatus']),
-      berjalan: data['imuBerjalan'] == true,
-      connected: data['imuConnected'] == true,
-      pitch: (data['imuPitch'] as num?)?.toDouble(),
-      roll: (data['imuRoll'] as num?)?.toDouble(),
-      motionScore: (data['imuMotionScore'] as num?)?.toDouble(),
-      updatedAtMs: data['imuUpdatedAtMs'] is int
-          ? data['imuUpdatedAtMs'] as int
-          : null,
+      status: _parseImuStatus(data['imu_status'] ?? data['imuStatus']),
+      berjalan: (data['imu_walking'] ?? data['imuBerjalan']) == true,
+      connected: (data['imu_connected'] ?? data['imuConnected']) == true,
+      pitch: ((data['imu_pitch'] ?? data['imuPitch']) as num?)?.toDouble(),
+      roll: ((data['imu_roll'] ?? data['imuRoll']) as num?)?.toDouble(),
+      motionScore: ((data['imu_motion_score'] ?? data['imuMotionScore']) as num?)?.toDouble(),
+      updatedAtMs: (() {
+        final v = data['imu_last_update_ms'] ?? data['imuUpdatedAtMs'];
+        if (v is int) return v;
+        if (v is num) return v.toInt();
+        return null;
+      })(),
+      lastSeenWallClock: DateTime.now(),
     );
   }
 }
@@ -559,19 +595,29 @@ class ImuHistoryEntry {
   final double? pitch;
   final double? roll;
   final double? motionScore;
+  /// Firestore server timestamp — UTC DateTime, aman dipakai sebagai waktu absolut.
   final DateTime? timestamp;
+  /// Milliseconds sejak boot ESP32 — BUKAN Unix epoch. Jangan konversi ke DateTime.
+  /// Nilai ini dari field [imu_status_changed_ms] di ESP32 firmware.
+  /// Gunakan hanya untuk membandingkan urutan relatif antar event dalam satu sesi boot.
   final int? deviceMillis;
 
   factory ImuHistoryEntry.fromMap(Map<String, dynamic> map) {
     return ImuHistoryEntry(
-      status: _parseImuStatus(map['status']),
-      walking: map['walking'] == true,
-      connected: map['connected'] == true,
-      pitch: (map['pitch'] as num?)?.toDouble(),
-      roll: (map['roll'] as num?)?.toDouble(),
-      motionScore: (map['motionScore'] as num?)?.toDouble(),
+      status: _parseImuStatus(map['imu_status'] ?? map['status']),
+      walking: (map['imu_walking'] ?? map['walking']) == true,
+      connected: (map['imu_connected'] ?? map['connected']) == true,
+      pitch: ((map['imu_pitch'] ?? map['pitch']) as num?)?.toDouble(),
+      roll: ((map['imu_roll'] ?? map['roll']) as num?)?.toDouble(),
+      motionScore: ((map['imu_motion_score'] ?? map['motionScore']) as num?)?.toDouble(),
       timestamp: RollatorRecord._timestampToDateTime(map['timestamp']),
-      deviceMillis: (map['deviceMillis'] as num?)?.toInt(),
+      // imu_status_changed_ms = ms since ESP32 boot, bukan Unix epoch
+      deviceMillis: (() {
+        final v = map['imu_status_changed_ms'] ?? map['deviceMillis'];
+        if (v is int) return v;
+        if (v is num) return v.toInt();
+        return null;
+      })(),
     );
   }
 }

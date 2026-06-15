@@ -1088,13 +1088,134 @@ class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixi
   }
 }
 
-class _ImuStatusIndicator extends StatelessWidget {
+class _ImuStatusIndicator extends StatefulWidget {
   const _ImuStatusIndicator({required this.imu});
 
   final ImuData imu;
 
   @override
+  State<_ImuStatusIndicator> createState() => _ImuStatusIndicatorState();
+}
+
+class _ImuStatusIndicatorState extends State<_ImuStatusIndicator> {
+  Timer? _staleTimer;
+  bool _stale = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleStaleCheck();
+  }
+
+  @override
+  void didUpdateWidget(_ImuStatusIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Reset stale setiap kali data IMU baru tiba
+    if (oldWidget.imu.updatedAtMs != widget.imu.updatedAtMs) {
+      _stale = false;
+      _staleTimer?.cancel();
+      _scheduleStaleCheck();
+    }
+  }
+
+  void _scheduleStaleCheck() {
+    if (!widget.imu.connected) return;
+    _staleTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _stale = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _staleTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final imu = widget.imu;
+
+    // imu_connected: false → warning, bukan error. Ini bukan crash state.
+    if (!imu.connected) {
+      return AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFFBEB),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFFCD34D)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.warning_amber_rounded, color: Color(0xFFD97706), size: 22),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'SENSOR TIDAK TERHUBUNG',
+                    style: TextStyle(
+                      color: Color(0xFF92400E),
+                      fontWeight: FontWeight.w900,
+                      fontSize: 13,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                  Text(
+                    'Sensor IMU (MPU6050) disconnect — cek kabel I2C',
+                    style: TextStyle(color: Color(0xFFD97706), fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Sensor hang: terhubung tapi tidak ada update >3 detik
+    if (_stale) {
+      return AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF7ED),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFFDBA74)),
+        ),
+        child: const Row(
+          children: [
+            Icon(Icons.sensors_off_rounded, color: Color(0xFFEA580C), size: 22),
+            SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'IMU — TIDAK MERESPONS',
+                    style: TextStyle(
+                      color: Color(0xFFC2410C),
+                      fontWeight: FontWeight.w900,
+                      fontSize: 13,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                  Text(
+                    'Sensor terhubung tapi tidak ada data >3 detik',
+                    style: TextStyle(color: Color(0xFFEA580C), fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Normal states: jalan / diam
     final Color bgColor;
     final Color borderColor;
     final Color iconColor;
@@ -1113,6 +1234,8 @@ class _ImuStatusIndicator extends StatelessWidget {
         subTextColor = const Color(0xFF3B82F6);
         icon = Icons.directions_walk_rounded;
         label = 'IMU — JALAN';
+        // imu_motion_score hanya dikirim saat state change; nilai realtime
+        // tersedia via HTTP GET /api/imu/status
         sublabel = imu.motionScore != null
             ? 'Motion score: ${imu.motionScore!.toStringAsFixed(2)}'
             : 'Sensor aktif — gerak terdeteksi';
@@ -1126,16 +1249,15 @@ class _ImuStatusIndicator extends StatelessWidget {
         label = 'IMU — DIAM';
         sublabel = 'Sensor aktif — tidak ada gerakan';
       case ImuStatus.offline:
-        bgColor = const Color(0xFFFFF7ED);
-        borderColor = const Color(0xFFFDBA74);
-        iconColor = const Color(0xFFEA580C);
-        textColor = const Color(0xFFC2410C);
-        subTextColor = const Color(0xFFEA580C);
-        icon = Icons.sensors_off_rounded;
-        label = 'IMU — OFFLINE';
-        sublabel = imu.connected
-            ? 'Sensor tidak merespons'
-            : 'Koneksi sensor terputus (I2C)';
+        // Connected tapi status belum diketahui (data transisi)
+        bgColor = const Color(0xFFF9FAFB);
+        borderColor = const Color(0xFFE5E7EB);
+        iconColor = const Color(0xFF9CA3AF);
+        textColor = const Color(0xFF6B7280);
+        subTextColor = const Color(0xFF9CA3AF);
+        icon = Icons.sensors_rounded;
+        label = 'IMU — MENUNGGU DATA';
+        sublabel = 'Menunggu status dari sensor...';
     }
 
     return AnimatedContainer(
@@ -1174,7 +1296,7 @@ class _ImuStatusIndicator extends StatelessWidget {
               ],
             ),
           ),
-          // Pulse dot hanya saat jalan
+          // Pulse dot hanya saat berjalan
           if (imu.status == ImuStatus.jalan) _PulseDot(),
         ],
       ),
