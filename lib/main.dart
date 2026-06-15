@@ -261,23 +261,27 @@ class _DistanceMetricCard extends StatelessWidget {
 }
 
 class _WalkingTimeMetricCard extends StatelessWidget {
-  const _WalkingTimeMetricCard({required this.distanceRepository});
+  const _WalkingTimeMetricCard({required this.rollatorRepository});
 
-  final DistanceRepository distanceRepository;
+  final RollatorRepository rollatorRepository;
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<int>(
-      stream: distanceRepository.watchWalkingTimeMinutes(),
-      initialData: 42,
+      stream: rollatorRepository.watchWalkingTimeMinutesToday(_kSosDocumentId),
+      initialData: 0,
       builder: (context, snapshot) {
         final minutes = snapshot.data ?? 0;
+        final h = minutes ~/ 60;
+        final m = minutes % 60;
+        final value = h > 0 ? '${h}j ${m}m' : '$m';
+        final suffix = h > 0 ? 'hari ini' : 'menit hari ini';
         return _MetricCard(
           icon: Icons.timer_rounded,
           accent: const Color(0xFFF87171),
-          title: 'WALKING TIME',
-          value: _formatThousands(minutes),
-          suffix: 'Minutes',
+          title: 'WALKING TIME / DAY',
+          value: value,
+          suffix: suffix,
         );
       },
     );

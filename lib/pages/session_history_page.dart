@@ -42,27 +42,23 @@ class RehabSession {
 
 List<RehabSession> _calculateSessions(List<ImuHistoryEntry> history) {
   // Urutkan ascending berdasarkan timestamp
-  final sorted = [...history]..sort((a, b) {
-      final at = a.timestamp ?? DateTime.fromMillisecondsSinceEpoch(a.deviceMillis ?? 0);
-      final bt = b.timestamp ?? DateTime.fromMillisecondsSinceEpoch(b.deviceMillis ?? 0);
-      return at.compareTo(bt);
-    });
+  // Gunakan hanya entry dengan Firestore timestamp — deviceMillis adalah
+  // ms-since-boot ESP32 (bukan epoch) dan tidak bisa dikonversi ke DateTime.
+  final sorted = history.where((e) => e.timestamp != null).toList()
+    ..sort((a, b) => a.timestamp!.compareTo(b.timestamp!));
 
   final sessions = <RehabSession>[];
   DateTime? walkStart;
   const minDuration = Duration(seconds: 30);
 
   for (final entry in sorted) {
-    final t = entry.timestamp ??
-        (entry.deviceMillis != null
-            ? DateTime.fromMillisecondsSinceEpoch(entry.deviceMillis!)
-            : null);
+    final t = entry.timestamp;
     if (t == null) continue;
 
     if (entry.status == ImuStatus.jalan && walkStart == null) {
       walkStart = t;
     } else if (entry.status != ImuStatus.jalan && walkStart != null) {
-      final session = RehabSession(startTime: walkStart!, endTime: t);
+      final session = RehabSession(startTime: walkStart, endTime: t);
       if (session.duration >= minDuration) {
         sessions.add(session);
       }
@@ -73,7 +69,7 @@ List<RehabSession> _calculateSessions(List<ImuHistoryEntry> history) {
   // Sesi yang belum ditutup — gunakan waktu sekarang sebagai penutup sementara
   if (walkStart != null) {
     final now = DateTime.now();
-    final session = RehabSession(startTime: walkStart!, endTime: now);
+    final session = RehabSession(startTime: walkStart, endTime: now);
     if (session.duration >= minDuration) {
       sessions.add(session);
     }

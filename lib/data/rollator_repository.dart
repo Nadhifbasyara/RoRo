@@ -24,6 +24,8 @@ abstract class RollatorRepository {
   Stream<List<GasHistoryEntry>> watchGasHistory(String rollatorCode);
   /// Stream riwayat IMU dari sub-collection 'imuHistory', terbaru di atas.
   Stream<List<ImuHistoryEntry>> watchImuHistory(String rollatorCode);
+  /// Stream total menit berjalan hari ini, dihitung dari imuHistory.
+  Stream<int> watchWalkingTimeMinutesToday(String rollatorCode);
 }
 
 class DemoRollatorRepository implements RollatorRepository {
@@ -102,6 +104,10 @@ class DemoRollatorRepository implements RollatorRepository {
   @override
   Stream<List<ImuHistoryEntry>> watchImuHistory(String rollatorCode) =>
       Stream<List<ImuHistoryEntry>>.value(const []);
+
+  @override
+  Stream<int> watchWalkingTimeMinutesToday(String rollatorCode) =>
+      Stream<int>.value(0);
 }
 
 class FirebaseRollatorRepository implements RollatorRepository {
@@ -394,6 +400,61 @@ class FirebaseRollatorRepository implements RollatorRepository {
       }
       return entries;
     });
+  }
+
+  @override
+  Stream<int> watchWalkingTimeMinutesToday(String rollatorCode) {
+    final code = rollatorCode.trim();
+    if (code.isEmpty) return Stream<int>.value(0);
+
+    final today = DateTime.now();
+    final startOfDay = DateTime(today.year, today.month, today.day);
+    final endOfDay = startOfDay.add(const Duration(days: 1));
+
+    return _rollators
+        .doc(code)
+        .collection('imuHistory')
+        .where('timestamp', isGreaterThanOrEqualTo: Timestamp.fromDate(startOfDay))
+        .where('timestamp', isLessThan: Timestamp.fromDate(endOfDay))
+        .orderBy('timestamp')
+        .snapshots()
+        .map((query) {
+      final entries = <ImuHistoryEntry>[];
+      for (final doc in query.docs) {
+        try {
+          final e = ImuHistoryEntry.fromMap(doc.data());
+          if (e.timestamp != null) entries.add(e);
+        } catch (_) {}
+      }
+      return _calcWalkingMinutes(entries);
+    });
+  }
+
+  /// Hitung total menit berjalan dari list ImuHistoryEntry hari ini.
+  /// Pasangkan entry jalan→diam, jumlahkan durasinya.
+  static int _calcWalkingMinutes(List<ImuHistoryEntry> entries) {
+    // entries sudah diurutkan ascending oleh Firestore query
+    int totalSeconds = 0;
+    DateTime? walkStart;
+
+    for (final entry in entries) {
+      final t = entry.timestamp;
+      if (t == null) continue;
+      if (entry.status == ImuStatus.jalan && walkStart == null) {
+        walkStart = t;
+      } else if (entry.status != ImuStatus.jalan && walkStart != null) {
+        final dur = t.difference(walkStart).inSeconds;
+        if (dur >= 30) totalSeconds += dur;
+        walkStart = null;
+      }
+    }
+    // Sesi yang masih berjalan — tutup dengan waktu sekarang
+    if (walkStart != null) {
+      final dur = DateTime.now().difference(walkStart).inSeconds;
+      if (dur >= 30) totalSeconds += dur;
+    }
+
+    return (totalSeconds / 60).floor();
   }
 }
 

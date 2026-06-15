@@ -40,7 +40,7 @@ class DashboardHome extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               _WalkingTimeMetricCard(
-                distanceRepository: distanceRepository,
+                rollatorRepository: rollatorRepository,
               ),
               const SizedBox(height: 16),
               _OperatingModeCard(
