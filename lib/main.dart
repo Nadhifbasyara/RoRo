@@ -1917,124 +1917,10 @@ class _NavItem extends StatelessWidget {
   }
 }
 
-class _TrackerWeeklyTotalCard extends StatelessWidget {
-  const _TrackerWeeklyTotalCard({required this.distanceRepository});
-
-  final DistanceRepository distanceRepository;
-
-  @override
-  Widget build(BuildContext context) {
-    return StreamBuilder<int>(
-      stream: distanceRepository.watchWeeklyTotalMeters(),
-      initialData: 4200,
-      builder: (context, totalSnapshot) {
-        final colorScheme = Theme.of(context).colorScheme;
-        final meters = totalSnapshot.data ?? 0;
-        return StreamBuilder<int>(
-          stream: distanceRepository.watchWeeklyWalkingTimeMinutes(),
-          initialData: 342,
-          builder: (context, timeSnapshot) {
-            final minutes = timeSnapshot.data ?? 0;
-            final kilometers = meters / 1000;
-            final walkingTime = _formatWeeklyWalkingTime(minutes);
-
-            return Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.04),
-                    blurRadius: 18,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'WEEKLY TOTAL',
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: const Color(0xFF94A3B8),
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1.2,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        kilometers.toStringAsFixed(1),
-                        style: Theme.of(context).textTheme.displayMedium
-                            ?.copyWith(
-                              color: const Color(0xFFDC2626),
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: -1.2,
-                            ),
-                      ),
-                      const SizedBox(width: 8),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          'km',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(
-                                color: const Color(0xFF111827),
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.timer_outlined,
-                        color: colorScheme.primary,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        walkingTime,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: const Color(0xFF111827),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-}
-
-String _formatWeeklyWalkingTime(int minutes) {
-  final hours = minutes ~/ 60;
-  final remainingMinutes = minutes % 60;
-
-  if (hours > 0 && remainingMinutes > 0) {
-    return '${hours}h ${remainingMinutes}m walking time';
-  }
-  if (hours > 0) {
-    return '${hours}h walking time';
-  }
-  return '${remainingMinutes}m walking time';
-}
-
 class _TrackerDailyTargetCard extends StatefulWidget {
-  const _TrackerDailyTargetCard({required this.distanceRepository});
+  const _TrackerDailyTargetCard({required this.rollatorRepository});
 
-  final DistanceRepository distanceRepository;
+  final RollatorRepository rollatorRepository;
 
   @override
   State<_TrackerDailyTargetCard> createState() => _TrackerDailyTargetCardState();
@@ -2042,6 +1928,8 @@ class _TrackerDailyTargetCard extends StatefulWidget {
 
 class _TrackerDailyTargetCardState extends State<_TrackerDailyTargetCard> {
   int? _localGoalOverride;
+  // Fallback goal jika belum diset. Nanti bisa dipindah ke database user profile.
+  static const int _defaultGoalMinutes = 30;
 
   Future<void> _openEditGoalDialog(BuildContext context, int currentGoal) async {
     final result = await showDialog<int>(
@@ -2060,61 +1948,56 @@ class _TrackerDailyTargetCardState extends State<_TrackerDailyTargetCard> {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<int>(
-      stream: widget.distanceRepository.watchTodayTargetAchievementMeters(),
-      initialData: 320,
+      stream: widget.rollatorRepository.watchWalkingTimeMinutesToday(_kSosDocumentId),
+      initialData: 0,
       builder: (_, achievementSnapshot) {
         final achievement = achievementSnapshot.data ?? 0;
 
-        return StreamBuilder<int>(
-          stream: widget.distanceRepository.watchTodayTargetGoalMeters(),
-          initialData: 500,
-          builder: (_, goalSnapshot) {
-            final streamGoal = goalSnapshot.data ?? 1;
-            final safeGoal = (_localGoalOverride ?? streamGoal).clamp(1, 999999);
-            final progress = (achievement / safeGoal).clamp(0.0, 1.0);
-            final percentage = (progress * 100).round();
+        final safeGoal = (_localGoalOverride ?? _defaultGoalMinutes).clamp(1, 999999);
+        final progress = (achievement / safeGoal).clamp(0.0, 1.0);
+        final percentage = (progress * 100).round();
 
-            return Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.04),
-                    blurRadius: 18,
-                    offset: const Offset(0, 8),
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.04),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    "Today's Target",
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF111827),
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () => _openEditGoalDialog(context, safeGoal),
+                    borderRadius: BorderRadius.circular(8),
+                    child: const Padding(
+                      padding: EdgeInsets.all(6),
+                      child: Icon(
+                        Icons.edit_rounded,
+                        size: 18,
+                        color: Color(0xFF7C4DFF),
+                      ),
+                    ),
                   ),
                 ],
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        "Today's Target",
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF111827),
-                        ),
-                      ),
-                      InkWell(
-                        onTap: () => _openEditGoalDialog(context, safeGoal),
-                        borderRadius: BorderRadius.circular(8),
-                        child: Padding(
-                          padding: const EdgeInsets.all(6),
-                          child: Icon(
-                            Icons.edit_rounded,
-                            size: 18,
-                            color: const Color(0xFF7C4DFF),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
                   const SizedBox(height: 18),
                   Center(
                     child: SizedBox(
@@ -2155,7 +2038,7 @@ class _TrackerDailyTargetCardState extends State<_TrackerDailyTargetCard> {
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
                       Text(
-                        '${_formatThousands(achievement)}m',
+                        '${_formatThousands(achievement)} menit',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
@@ -2171,7 +2054,7 @@ class _TrackerDailyTargetCardState extends State<_TrackerDailyTargetCard> {
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
                       Text(
-                        '${_formatThousands(safeGoal)}m',
+                        '${_formatThousands(safeGoal)} menit',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
@@ -2181,8 +2064,6 @@ class _TrackerDailyTargetCardState extends State<_TrackerDailyTargetCard> {
                 ],
               ),
             );
-          },
-        );
       },
     );
   }
@@ -2234,7 +2115,7 @@ class _EditGoalDialogState extends State<_EditGoalDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Set a new daily walking distance target in meters.',
+            'Set a new daily walking time target in minutes.',
             style: TextStyle(color: Color(0xFF6B7280), fontSize: 14),
           ),
           const SizedBox(height: 16),
@@ -2243,9 +2124,9 @@ class _EditGoalDialogState extends State<_EditGoalDialog> {
             keyboardType: TextInputType.number,
             autofocus: true,
             decoration: InputDecoration(
-              labelText: 'Daily Goal (meters)',
-              hintText: 'e.g. 500',
-              suffixText: 'm',
+              labelText: 'Daily Goal (minutes)',
+              hintText: 'e.g. 30',
+              suffixText: 'min',
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
               ),
