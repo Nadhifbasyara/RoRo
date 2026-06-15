@@ -43,6 +43,10 @@ class DashboardHome extends StatelessWidget {
                 rollatorRepository: rollatorRepository,
               ),
               const SizedBox(height: 16),
+              _ImuStatusCard(
+                rollatorRepository: rollatorRepository,
+              ),
+              const SizedBox(height: 16),
               _OperatingModeCard(
                 distanceRepository: distanceRepository,
                 rollatorRepository: rollatorRepository,

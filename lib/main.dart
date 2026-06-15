@@ -288,6 +288,181 @@ class _WalkingTimeMetricCard extends StatelessWidget {
   }
 }
 
+class _ImuStatusCard extends StatelessWidget {
+  const _ImuStatusCard({required this.rollatorRepository});
+
+  final RollatorRepository rollatorRepository;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<ImuData>(
+      stream: rollatorRepository.watchImuData(_kSosDocumentId),
+      initialData: ImuData.offline(),
+      builder: (context, snapshot) {
+        final imu = snapshot.data ?? ImuData.offline();
+        
+        // Determine status color and text
+        final Color statusColor;
+        final String statusText;
+        final IconData statusIcon;
+        
+        if (!imu.connected) {
+          statusColor = const Color(0xFFEF4444); // Red
+          statusText = 'Sensor Offline';
+          statusIcon = Icons.sensors_off_rounded;
+        } else if (imu.berjalan) {
+          statusColor = const Color(0xFF10B981); // Green
+          statusText = 'Sedang Berjalan';
+          statusIcon = Icons.directions_walk_rounded;
+        } else {
+          statusColor = const Color(0xFF9CA3AF); // Gray
+          statusText = 'Diam';
+          statusIcon = Icons.accessibility_new_rounded;
+        }
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.04),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: statusColor.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      statusIcon,
+                      color: statusColor,
+                      size: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'STATUS IMU',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey.shade500,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          statusText,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: statusColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (imu.connected && imu.berjalan) ...[
+                const SizedBox(height: 16),
+                const Divider(height: 1),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _ImuMetricItem(
+                        label: 'Motion Score',
+                        value: imu.motionScore?.toStringAsFixed(2) ?? '-',
+                        icon: Icons.speed_rounded,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _ImuMetricItem(
+                        label: 'Pitch',
+                        value: imu.pitch != null ? '${imu.pitch!.toStringAsFixed(1)}°' : '-',
+                        icon: Icons.straighten_rounded,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _ImuMetricItem(
+                        label: 'Roll',
+                        value: imu.roll != null ? '${imu.roll!.toStringAsFixed(1)}°' : '-',
+                        icon: Icons.rotate_90_degrees_ccw_rounded,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ImuMetricItem extends StatelessWidget {
+  const _ImuMetricItem({
+    required this.label,
+    required this.value,
+    required this.icon,
+  });
+
+  final String label;
+  final String value;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 14, color: Colors.grey.shade600),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+                color: Colors.grey.shade600,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF1F2937),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _FireStreakCard extends StatefulWidget {
   const _FireStreakCard({required this.distanceRepository});
 
