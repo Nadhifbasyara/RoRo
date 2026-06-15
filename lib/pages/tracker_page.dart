@@ -89,7 +89,9 @@ class TrackerPage extends StatelessWidget {
                 rollatorRepository: rollatorRepository,
               ),
               const SizedBox(height: 16),
-              const _TrackerRehabScoreCard(),
+              _TrackerRehabScoreCard(
+                rollatorRepository: rollatorRepository,
+              ),
               const SizedBox(height: 16),
               _TrackerSessionHistoryCard(rollatorRepository: rollatorRepository),
               const SizedBox(height: 100),

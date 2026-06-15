@@ -1672,8 +1672,34 @@ class _WorldMapPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class _InsightsCard extends StatelessWidget {
-  const _InsightsCard();
+class _FindMyDeviceCard extends StatelessWidget {
+  const _FindMyDeviceCard();
+
+  Future<void> _launchFindMyDevice(BuildContext context) async {
+    // URL Android App Link untuk Google Find My Device.
+    // Jika aplikasi terinstall di Android 12+, ini OTOMATIS membuka aplikasinya.
+    // Jika belum terinstall, buka browser / Play Store.
+    final uri = Uri.parse('https://www.google.com/android/find');
+    
+    // Fallback URL jika Anda pakai aplikasi spesifik "FindHub" dari store
+    // final findHubUri = Uri.parse('https://play.google.com/store/search?q=Find+Hub');
+
+    try {
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Tidak dapat membuka aplikasi pelacak.')),
+          );
+        }
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Gagal membuka aplikasi.')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1695,104 +1721,67 @@ class _InsightsCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Gait & Mobility\nInsights',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  height: 1.15,
+              Container(
+                height: 48,
+                width: 48,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEFF6FF),
+                  borderRadius: BorderRadius.circular(14),
                 ),
+                child: const Icon(Icons.location_searching_rounded, color: Color(0xFF2563EB), size: 24),
               ),
-              Text(
-                'WEEKLY\nREPORT',
-                textAlign: TextAlign.right,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: const Color(0xFFDC2626),
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0.6,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Lacak MiTag',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: const Color(0xFF111827),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Sambungan via Find Hub',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: const Color(0xFF6B7280),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
           const SizedBox(height: 18),
-          GridView(
-            physics: const NeverScrollableScrollPhysics(),
-            shrinkWrap: true,
-            padding: EdgeInsets.zero,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 1.3,
-            ),
-            children: const [
-              _InsightTile(
-                label: 'AVG SPEED',
-                value: '0.8 m/s',
-                color: Color(0xFFDC2626),
-              ),
-              _InsightTile(
-                label: 'STABILITY',
-                value: 'High',
-                color: Color(0xFFF59E0B),
-              ),
-              _InsightTile(
-                label: 'STEPS',
-                value: '4,120',
-                color: Color(0xFF17B26A),
-              ),
-              _InsightTile(
-                label: 'REST STOPS',
-                value: '3 Today',
-                color: Color(0xFFF87171),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InsightTile extends StatelessWidget {
-  const _InsightTile({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final String label;
-  final String value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF9FAFC),
-        borderRadius: BorderRadius.circular(18),
-        border: Border(left: BorderSide(color: color, width: 3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
           Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: const Color(0xFF6B7280),
-              fontWeight: FontWeight.w900,
-              letterSpacing: 1.2,
+            'Rollator dilengkapi MiTag Tracker pihak ketiga. Anda bisa melacak posisi akuratnya lewat jaringan global Google Find Hub / Find My Device.',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: const Color(0xFF4B5563),
+              height: 1.4,
             ),
           ),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w900,
-              color: const Color(0xFF111827),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            height: 52,
+            child: FilledButton.icon(
+              onPressed: () => _launchFindMyDevice(context),
+              icon: const Icon(Icons.travel_explore_rounded, size: 20),
+              label: const Text(
+                'BUKA FIND HUB',
+                style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 0.5),
+              ),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
             ),
           ),
         ],
@@ -2207,109 +2196,159 @@ class _DonutProgressPainter extends CustomPainter {
 }
 
 class _TrackerRehabScoreCard extends StatelessWidget {
-  const _TrackerRehabScoreCard();
+  const _TrackerRehabScoreCard({required this.rollatorRepository});
+
+  final RollatorRepository rollatorRepository;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Rehab Score',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: const Color(0xFF111827),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Based on gait stability & speed',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: const Color(0xFF4B5563),
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  Container(
-                    height: 10,
-                    width: 10,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFDC2626),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'CURRENT\nWEEK',
-                    textAlign: TextAlign.left,
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: const Color(0xFF111827),
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
+    return StreamBuilder<List<ImuHistoryEntry>>(
+      stream: rollatorRepository.watchImuHistory(_kSosDocumentId),
+      builder: (context, snapshot) {
+        final history = snapshot.data ?? [];
+        
+        // Ambil awal minggu ini (Senin)
+        final now = DateTime.now();
+        final startOfWeek = DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday - 1));
+        
+        // Kumpulkan data (1 = Senin, ..., 7 = Minggu)
+        final List<double?> dailyScores = List.filled(7, null);
+        final List<int> countScores = List.filled(7, 0);
+        
+        for (final entry in history) {
+          final t = entry.timestamp;
+          if (t == null) continue;
+          
+          if (t.isAfter(startOfWeek.subtract(const Duration(milliseconds: 1))) && 
+              entry.motionScore != null && entry.motionScore! > 0) {
+            final dayIndex = t.weekday - 1; // 0 = Senin, 6 = Minggu
+            dailyScores[dayIndex] = (dailyScores[dayIndex] ?? 0) + entry.motionScore!;
+            countScores[dayIndex]++;
+          }
+        }
+        
+        // Rata-rata per hari (0..1 scale, di mana 1.0 paling stabil = score tinggi)
+        final List<double?> avgScores = List.generate(7, (i) {
+          if (countScores[i] == 0) return null;
+          return (dailyScores[i]! / countScores[i]).clamp(0.0, 1.0);
+        });
+
+        // Current weekday untuk highlight hari ini (0..6)
+        final todayIndex = now.weekday - 1;
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.04),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
               ),
             ],
           ),
-          const SizedBox(height: 18),
-          const Divider(height: 1),
-          const SizedBox(height: 44),
-          SizedBox(
-            height: 140,
-            child: CustomPaint(
-              painter: _SimpleLineChartPainter(),
-              child: const SizedBox.expand(),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: const [
-              Text('MON'),
-              Text('TUE'),
-              Text('WED'),
-              Text(
-                'THU',
-                style: TextStyle(
-                  color: Color(0xFFDC2626),
-                  fontWeight: FontWeight.w700,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Rehab Score',
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF111827),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Based on gait stability & speed',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: const Color(0xFF4B5563),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Container(
+                        height: 10,
+                        width: 10,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFDC2626),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'CURRENT\nWEEK',
+                        textAlign: TextAlign.left,
+                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          color: const Color(0xFF111827),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              const Divider(height: 1),
+              const SizedBox(height: 44),
+              SizedBox(
+                height: 140,
+                child: CustomPaint(
+                  painter: _SimpleLineChartPainter(avgScores),
+                  child: const SizedBox.expand(),
                 ),
               ),
-              Text('FRI'),
-              Text('SAT'),
-              Text('SUN'),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _DayLabel(label: 'MON', isToday: todayIndex == 0),
+                  _DayLabel(label: 'TUE', isToday: todayIndex == 1),
+                  _DayLabel(label: 'WED', isToday: todayIndex == 2),
+                  _DayLabel(label: 'THU', isToday: todayIndex == 3),
+                  _DayLabel(label: 'FRI', isToday: todayIndex == 4),
+                  _DayLabel(label: 'SAT', isToday: todayIndex == 5),
+                  _DayLabel(label: 'SUN', isToday: todayIndex == 6),
+                ],
+              ),
             ],
           ),
-        ],
+        );
+      },
+    );
+  }
+}
+
+class _DayLabel extends StatelessWidget {
+  const _DayLabel({required this.label, required this.isToday});
+  final String label;
+  final bool isToday;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      label,
+      style: TextStyle(
+        color: isToday ? const Color(0xFFDC2626) : const Color(0xFF4B5563),
+        fontWeight: isToday ? FontWeight.w900 : FontWeight.w500,
       ),
     );
   }
 }
 
 class _SimpleLineChartPainter extends CustomPainter {
-  const _SimpleLineChartPainter();
+  const _SimpleLineChartPainter(this.scores);
+  final List<double?> scores;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2322,6 +2361,9 @@ class _SimpleLineChartPainter extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
 
+    // Jika tidak ada data sama sekali, jangan gambar garis
+    if (!scores.any((e) => e != null)) return;
+
     final linePaint = Paint()
       ..color = const Color(0xFFDC2626)
       ..strokeWidth = 4
@@ -2329,43 +2371,41 @@ class _SimpleLineChartPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
 
-    final path = Path()
-      ..moveTo(size.width * 0.08, size.height * 0.72)
-      ..quadraticBezierTo(
-        size.width * 0.28,
-        size.height * 0.48,
-        size.width * 0.44,
-        size.height * 0.56,
-      )
-      ..quadraticBezierTo(
-        size.width * 0.58,
-        size.height * 0.62,
-        size.width * 0.72,
-        size.height * 0.36,
-      )
-      ..quadraticBezierTo(
-        size.width * 0.84,
-        size.height * 0.20,
-        size.width * 0.92,
-        size.height * 0.26,
-      );
-
-    canvas.drawPath(path, linePaint);
-
     final pointPaint = Paint()..color = const Color(0xFFDC2626);
-    final points = [
-      Offset(size.width * 0.08, size.height * 0.72),
-      Offset(size.width * 0.44, size.height * 0.56),
-      Offset(size.width * 0.72, size.height * 0.36),
-      Offset(size.width * 0.92, size.height * 0.26),
-    ];
-    for (final point in points) {
-      canvas.drawCircle(point, 4, pointPaint);
+    
+    // Hitung posisi x untuk 7 titik (Senin..Minggu)
+    final points = <Offset>[];
+    for (int i = 0; i < 7; i++) {
+      if (scores[i] != null) {
+        // x: 0..width
+        final x = size.width * (i / 6);
+        // y: invert score (1.0 = atas = y=0, 0.0 = bawah = y=height)
+        // Berikan padding atas/bawah agar tidak nempel di ujung kotak
+        final paddingY = size.height * 0.1;
+        final drawHeight = size.height - (paddingY * 2);
+        final y = paddingY + drawHeight * (1.0 - scores[i]!);
+        points.add(Offset(x, y));
+      }
+    }
+
+    if (points.isNotEmpty) {
+      // Gambar path antar titik
+      final path = Path()..moveTo(points.first.dx, points.first.dy);
+      for (int i = 1; i < points.length; i++) {
+        // Simple straight line untuk grafik yang dynamic (Bezier agak kompleks jika jarak x bervariasi karena null point)
+        path.lineTo(points[i].dx, points[i].dy);
+      }
+      canvas.drawPath(path, linePaint);
+
+      // Gambar bulat di tiap titik
+      for (final point in points) {
+        canvas.drawCircle(point, 4.5, pointPaint);
+      }
     }
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _SimpleLineChartPainter oldDelegate) => true; // re-paint kalau skor ganti
 }
 
 class _TrackerSessionHistoryCard extends StatelessWidget {

@@ -48,7 +48,7 @@ class DashboardHome extends StatelessWidget {
                 rollatorRepository: rollatorRepository,
               ),
               const SizedBox(height: 16),
-              const _InsightsCard(),
+              const _FindMyDeviceCard(),
               const SizedBox(height: 100),
             ],
           ),
