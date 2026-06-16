@@ -48,9 +48,7 @@ class _AlertsPageState extends State<AlertsPage> with WidgetsBindingObserver {
   void _triggerSosAlert() {
     // Getaran panjang berulang
     Vibration.vibrate(pattern: [0, 500, 200, 500, 200, 500], repeat: 2);
-    // Langsung buka WhatsApp call otomatis
-    _callFamily(auto: true);
-    // Tampilkan dialog
+    // Tampilkan dialog — WhatsApp baru dibuka saat user menekan "HUBUNGI KELUARGA".
     _showSosDialog();
   }
 

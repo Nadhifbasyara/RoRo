@@ -17,6 +17,7 @@ import 'data/rollator_firmware_client.dart';
 import 'data/rollator_repository.dart';
 import 'data/rollator_session_store.dart';
 import 'data/emergency_contact_store.dart';
+import 'data/rollator_mqtt_client.dart';
 import 'firebase_options.dart';
 import 'package:vibration/vibration.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -33,10 +34,22 @@ part 'pages/education_page.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  
+  // Inisialisasi MQTT client untuk event realtime
+  // Menggunakan rollator ID yang sama dengan _kSosDocumentId (didefinisikan di alerts_page.dart)
+  final mqttClient = RollatorMqttClient(rollatorId: '471grmOw38iBx5v5m9uC');
+  
+  // Connect ke broker MQTT di background
+  // Jika gagal connect, app tetap jalan dengan fallback ke Firestore
+  mqttClient.connect().catchError((e) {
+    debugPrint('MQTT connection failed: $e. Fallback ke Firestore.');
+    return false;
+  });
+  
   runApp(
     MyApp(
       distanceRepository: FirebaseDistanceRepository(),
-      rollatorRepository: FirebaseRollatorRepository(),
+      rollatorRepository: FirebaseRollatorRepository(mqttClient: mqttClient),
     ),
   );
 }
@@ -1267,53 +1280,13 @@ class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixi
   }
 }
 
-class _ImuStatusIndicator extends StatefulWidget {
+class _ImuStatusIndicator extends StatelessWidget {
   const _ImuStatusIndicator({required this.imu});
 
   final ImuData imu;
 
   @override
-  State<_ImuStatusIndicator> createState() => _ImuStatusIndicatorState();
-}
-
-class _ImuStatusIndicatorState extends State<_ImuStatusIndicator> {
-  Timer? _staleTimer;
-  bool _stale = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _scheduleStaleCheck();
-  }
-
-  @override
-  void didUpdateWidget(_ImuStatusIndicator oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Reset stale setiap kali data IMU baru tiba
-    if (oldWidget.imu.updatedAtMs != widget.imu.updatedAtMs) {
-      _stale = false;
-      _staleTimer?.cancel();
-      _scheduleStaleCheck();
-    }
-  }
-
-  void _scheduleStaleCheck() {
-    if (!widget.imu.connected) return;
-    _staleTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _stale = true);
-    });
-  }
-
-  @override
-  void dispose() {
-    _staleTimer?.cancel();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final imu = widget.imu;
-
     // imu_connected: false → warning, bukan error. Ini bukan crash state.
     if (!imu.connected) {
       return AnimatedContainer(
@@ -1345,46 +1318,6 @@ class _ImuStatusIndicatorState extends State<_ImuStatusIndicator> {
                   Text(
                     'Sensor IMU (MPU6050) disconnect — cek kabel I2C',
                     style: TextStyle(color: Color(0xFFD97706), fontSize: 11),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    // Sensor hang: terhubung tapi tidak ada update >3 detik
-    if (_stale) {
-      return AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFF7ED),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFFDBA74)),
-        ),
-        child: const Row(
-          children: [
-            Icon(Icons.sensors_off_rounded, color: Color(0xFFEA580C), size: 22),
-            SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'IMU — TIDAK MERESPONS',
-                    style: TextStyle(
-                      color: Color(0xFFC2410C),
-                      fontWeight: FontWeight.w900,
-                      fontSize: 13,
-                      letterSpacing: 0.4,
-                    ),
-                  ),
-                  Text(
-                    'Sensor terhubung tapi tidak ada data >3 detik',
-                    style: TextStyle(color: Color(0xFFEA580C), fontSize: 11),
                   ),
                 ],
               ),

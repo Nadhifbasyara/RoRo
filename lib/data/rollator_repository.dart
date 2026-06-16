@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'rollator_policy.dart';
+import 'rollator_mqtt_client.dart';
 
 abstract class RollatorRepository {
   Future<RollatorRecord> createRollator({String? label});
@@ -115,15 +118,69 @@ class FirebaseRollatorRepository implements RollatorRepository {
     FirebaseFirestore? firestore,
     FirebaseAuth? auth,
     this.collection = 'rollators',
+    RollatorMqttClient? mqttClient,
   })  : _firestore = firestore ?? FirebaseFirestore.instance,
-        _auth = auth ?? FirebaseAuth.instance;
+        _auth = auth ?? FirebaseAuth.instance,
+        _mqttClient = mqttClient;
 
   final FirebaseFirestore _firestore;
   final FirebaseAuth _auth;
   final String collection;
+  final RollatorMqttClient? _mqttClient;
   static String? _fallbackUid;
 
   CollectionReference<Map<String, dynamic>> get _rollators => _firestore.collection(collection);
+
+  /// Pilih sumber realtime secara dinamis: pakai MQTT saat broker terkoneksi,
+  /// jatuh ke Firestore saat belum/terputus — dan **berpindah otomatis** begitu
+  /// status koneksi berubah.
+  ///
+  /// Ini memperbaiki bug "tidak realtime": sebelumnya pemilihan MQTT vs Firestore
+  /// dilakukan sekali saat UI subscribe. Karena `connect()` berjalan async di
+  /// background, saat StreamBuilder pertama subscribe MQTT biasanya belum
+  /// connected, sehingga stream terkunci selamanya ke Firestore meski MQTT
+  /// connect sepersekian detik kemudian. Dengan mendengarkan [connectionStream],
+  /// stream akan langsung beralih ke MQTT begitu broker siap.
+  Stream<T> _liveOrFirestore<T>({
+    required Stream<T> Function() mqtt,
+    required Stream<T> Function() firestore,
+  }) {
+    final client = _mqttClient;
+    if (client == null) return firestore();
+
+    late StreamController<T> controller;
+    StreamSubscription<bool>? connSub;
+    StreamSubscription<T>? sourceSub;
+    bool? usingMqtt; // null = belum ada sumber terpasang
+
+    void attach(bool mqttConnected) {
+      // Hindari re-subscribe ke sumber yang sama.
+      if (usingMqtt == mqttConnected) return;
+      usingMqtt = mqttConnected;
+      sourceSub?.cancel();
+      final source = mqttConnected ? mqtt() : firestore();
+      sourceSub = source.listen(
+        controller.add,
+        onError: controller.addError,
+      );
+    }
+
+    controller = StreamController<T>.broadcast(
+      onListen: () {
+        attach(client.isConnected);
+        connSub = client.connectionStream.listen(attach);
+      },
+      onCancel: () {
+        connSub?.cancel();
+        sourceSub?.cancel();
+        connSub = null;
+        sourceSub = null;
+        usingMqtt = null;
+      },
+    );
+
+    return controller.stream;
+  }
 
   Future<String> _ensureAuthenticatedUid() async {
     final existingUser = _auth.currentUser;
@@ -283,10 +340,16 @@ class FirebaseRollatorRepository implements RollatorRepository {
   Stream<bool> watchSos(String rollatorCode) {
     final code = rollatorCode.trim();
     if (code.isEmpty) return Stream<bool>.value(false);
-    return _rollators.doc(code).snapshots().map((snapshot) {
-      final data = snapshot.data();
-      return data?['sos'] == true;
-    });
+
+    return _liveOrFirestore<bool>(
+      // Realtime via MQTT
+      mqtt: () => _mqttClient!.sosStream,
+      // Fallback Firestore
+      firestore: () => _rollators.doc(code).snapshots().map((snapshot) {
+        final data = snapshot.data();
+        return data?['sos'] == true;
+      }),
+    );
   }
 
   @override
@@ -321,9 +384,13 @@ class FirebaseRollatorRepository implements RollatorRepository {
   Stream<bool> watchGas(String rollatorCode) {
     final code = rollatorCode.trim();
     if (code.isEmpty) return Stream<bool>.value(false);
-    return _rollators.doc(code).snapshots().map((snapshot) {
-      return snapshot.data()?['gas'] == true;
-    });
+
+    return _liveOrFirestore<bool>(
+      mqtt: () => _mqttClient!.gasStream,
+      firestore: () => _rollators.doc(code).snapshots().map((snapshot) {
+        return snapshot.data()?['gas'] == true;
+      }),
+    );
   }
 
   @override
@@ -344,40 +411,78 @@ class FirebaseRollatorRepository implements RollatorRepository {
   Stream<ImuStatus> watchImuStatus(String rollatorCode) {
     final code = rollatorCode.trim();
     if (code.isEmpty) return Stream<ImuStatus>.value(ImuStatus.offline);
-    ImuStatus? last;
-    return _rollators.doc(code).snapshots().map((snapshot) {
-      final data = snapshot.data();
-      if (data == null) return ImuStatus.offline;
-      // Support snake_case (firmware baru) dan camelCase (data lama)
-      return _parseImuStatus(data['imu_status'] ?? data['imuStatus']);
-    }).where((status) {
-      // Skip emit jika status tidak berubah — hindari UI rebuild sia-sia
-      if (last == status) return false;
-      last = status;
-      return true;
-    });
+
+    return _liveOrFirestore<ImuStatus>(
+      mqtt: () {
+        ImuStatus? last;
+        return _mqttClient!.imuStream.map((mqttData) {
+          if (!mqttData.connected) return ImuStatus.offline;
+          return _parseImuStatus(mqttData.status);
+        }).where((status) {
+          if (last == status) return false;
+          last = status;
+          return true;
+        });
+      },
+      firestore: () {
+        ImuStatus? last;
+        return _rollators.doc(code).snapshots().map((snapshot) {
+          final data = snapshot.data();
+          if (data == null) return ImuStatus.offline;
+          return _parseImuStatus(data['imu_status'] ?? data['imuStatus']);
+        }).where((status) {
+          if (last == status) return false;
+          last = status;
+          return true;
+        });
+      },
+    );
   }
 
   @override
   Stream<ImuData> watchImuData(String rollatorCode) {
     final code = rollatorCode.trim();
     if (code.isEmpty) return Stream<ImuData>.value(ImuData.offline());
-    String? lastKey;
-    return _rollators.doc(code).snapshots().map((snapshot) {
-      final data = snapshot.data();
-      // Cek field snake_case dulu (firmware baru), fallback camelCase
-      final hasImu = data != null &&
-          (data.containsKey('imu_status') || data.containsKey('imuStatus') ||
-           data.containsKey('imu_connected') || data.containsKey('imuConnected'));
-      if (!hasImu) return ImuData.offline();
-      return ImuData.fromMap(data);
-    }).where((imu) {
-      // Deduplicate: skip jika state IMU tidak berubah (connected + status + walking + updatedAtMs)
-      final key = '${imu.connected}|${imu.status}|${imu.berjalan}|${imu.updatedAtMs}';
-      if (lastKey == key) return false;
-      lastKey = key;
-      return true;
-    });
+
+    return _liveOrFirestore<ImuData>(
+      mqtt: () {
+        String? lastKey;
+        return _mqttClient!.imuStream.map((mqttData) {
+          if (!mqttData.connected) return ImuData.offline();
+          return ImuData(
+            status: _parseImuStatus(mqttData.status),
+            berjalan: mqttData.walking,
+            connected: mqttData.connected,
+            pitch: mqttData.pitch,
+            roll: mqttData.roll,
+            motionScore: mqttData.motionScore,
+            updatedAtMs: mqttData.deviceMillis,
+            lastSeenWallClock: DateTime.now(),
+          );
+        }).where((imu) {
+          final key = '${imu.connected}|${imu.status}|${imu.berjalan}|${imu.updatedAtMs}';
+          if (lastKey == key) return false;
+          lastKey = key;
+          return true;
+        });
+      },
+      firestore: () {
+        String? lastKey;
+        return _rollators.doc(code).snapshots().map((snapshot) {
+          final data = snapshot.data();
+          final hasImu = data != null &&
+              (data.containsKey('imu_status') || data.containsKey('imuStatus') ||
+               data.containsKey('imu_connected') || data.containsKey('imuConnected'));
+          if (!hasImu) return ImuData.offline();
+          return ImuData.fromMap(data);
+        }).where((imu) {
+          final key = '${imu.connected}|${imu.status}|${imu.berjalan}|${imu.updatedAtMs}';
+          if (lastKey == key) return false;
+          lastKey = key;
+          return true;
+        });
+      },
+    );
   }
 
   @override
